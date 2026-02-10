@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using XRFramework.Auth.Api.Entities;
 using XRFramework.Auth.Shared.Enums;
 using XRFramework.Auth.Shared.Models;
 
@@ -82,35 +83,64 @@ public class UsersController : ControllerBase
     [HttpPut("{id}/permissions")]
     public async Task<IActionResult> UpdatePermissions(int id, [FromBody] long newPermissions)
     {
-        var operatorName = User.Identity?.Name;
-        var operatorPerms = GetOperatorPermissions();
+        var operatorName = User.Identity?.Name ?? "Unknown";
+        var operatorPerms = GetOperatorPermissions(); // 假设你已实现此方法
 
         var targetUser = await _db.Users.FindAsync(id);
         if (targetUser == null) return NotFound();
 
-        // --- 安全逻辑校验 ---
+        // ================== 你的原逻辑开始 (原封不动) ==================
 
-        // A. Ultra 保护：普通管理员不能修改 Ultra 用户
+        // A. Ultra 保护
         if (targetUser.Permissions == -1 && operatorPerms != -1)
             return Forbid("权限不足：普通管理员无法修改 Ultra 用户的权限。");
 
-        // B. 权力制衡：普通管理员不能修改任何人的 ManageUsers 位 (1 << 3)
+        // B. 权力制衡：禁止非 Ultra 修改 ManageUsers 位
         long manageBit = (long)UserPermissions.ManageUsers;
         bool isChangingManageBit = (targetUser.Permissions & manageBit) != (newPermissions & manageBit);
-
         if (operatorPerms != -1 && isChangingManageBit)
             return BadRequest("安全限制：您没有权限修改‘管理用户’这一核心权限位。");
 
-        // C. 自我保护：任何人都不能取消自己的 ManageUsers 权限，防止管理员锁死系统
+        // C. 自我保护：不能取消自己的管理权
         if (operatorName == targetUser.UserName && (newPermissions & manageBit) == 0)
             return BadRequest("操作终止：您不能移除自己的管理权限。");
 
-        // 3. 执行更新
+        // ================== 你的原逻辑结束 ==================
+
+        // --- 日志准备：计算差异 (仅当逻辑通过后执行) ---
+        var added = (newPermissions ^ targetUser.Permissions) & newPermissions;
+        var removed = (newPermissions ^ targetUser.Permissions) & targetUser.Permissions;
+
+        string detail = $"[权限变更] ";
+        if (added != 0) detail += $"+新增:{FormatPerms(added)} ";
+        if (removed != 0) detail += $"-移除:{FormatPerms(removed)}";
+        if (added == 0 && removed == 0) detail = "无实际权限变动";
+
+        // --- 创建日志对象 ---
+        var log = new AuditLogEntity
+        {
+            OperatorName = operatorName,
+            TargetName = targetUser.UserName,
+            OldPermissions = targetUser.Permissions,
+            NewPermissions = newPermissions,
+            ChangeDetail = detail,
+            CreateTime = DateTime.Now,
+            IpAddress = HttpContext.Connection.RemoteIpAddress?.ToString()
+        };
+
+        // 3. 执行更新与记录
         targetUser.Permissions = newPermissions;
+        _db.AuditLogs.Add(log); // 记录日志
+
         await _db.SaveChangesAsync();
 
         return Ok();
     }
+
+    private string FormatPerms(long p) =>
+        string.Join(", ", Enum.GetValues<UserPermissions>()
+            .Cast<UserPermissions>()
+            .Where(x => (long)x > 0 && (p & (long)x) != 0));
 
     /// <summary>
     /// 删除用户 (仅限 Ultra 权限)

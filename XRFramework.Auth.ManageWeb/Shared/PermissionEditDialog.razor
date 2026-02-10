@@ -161,6 +161,7 @@
     private UserPermissions _currentUserPermissions;
     private bool _isTargetUltra;
     private string? _currentLoggedInName;
+    private long _operatorMask;
 
     protected override async Task OnInitializedAsync()
     {
@@ -170,29 +171,34 @@
         _currentLoggedInName = authState.User.Identity?.Name;
 
         var permClaim = authState.User.FindFirst("Permissions")?.Value;
-        if (long.TryParse(permClaim, out var p)) _currentUserPermissions = (UserPermissions)p;
+        if (long.TryParse(permClaim, out var p))
+        {
+            _currentUserPermissions = (UserPermissions)p;
+            _operatorMask = (p == -1) ? -1L : p;
+        }
     }
 
     private void OnRolePresetChanged(UserRole? role)
     {
         if (role.HasValue)
         {
-            // 如果选的是 UltraAdmin，但当前操作者不是 Ultra，直接拦截
-            if (role == UserRole.UltraAdmin && _currentUserPermissions != UserPermissions.Ultra)
-            {
-                Snackbar.Add("权限不足：无法分配 Ultra 角色", Severity.Error);
-                return;
-            }
+            // 1. 获取该角色预设的原始权限值
+            long presetPerms = AuthEngine.GetPermissionsForRole(role.Value);
 
-            long newPerms = AuthEngine.GetPermissionsForRole(role.Value);
-            
-            // 安全限制：非 Ultra 操作者无法通过预设赋予他人 ManageUsers 权限
-            if (_currentUserPermissions != UserPermissions.Ultra)
+            // 2. 关键：将预设权限与操作者自身的权限进行“按位与”操作
+            // 这样新权限就绝对不会超过操作者的权限范围
+            long safePerms = presetPerms & _operatorMask;
+
+            // 3. 保持目标用户原本就拥有、但操作者没有的权限（可选逻辑）
+            // 如果你不希望操作者因为“降级”预设而意外抹除自己看不见的权限，可以加上：
+            long finalPerms = safePerms | (User.Permissions & ~_operatorMask);
+
+            User.Permissions = finalPerms;
+
+            if (presetPerms != safePerms)
             {
-                newPerms &= ~(long)UserPermissions.ManageUsers;
+                Snackbar.Add("提示：已自动剔除您无权分配的权限位", Severity.Info);
             }
-            
-            User.Permissions = newPerms;
         }
     }
 
@@ -213,7 +219,15 @@
 
     private void OnCheckedChanged(UserPermissions p, bool enabled)
     {
+        // 如果操作者根本没有这项权限，直接拦截
+        if ((_operatorMask & (long)p) == 0 && _operatorMask != -1)
+        {
+            Snackbar.Add("您没有权限分配此项", Severity.Error);
+            return;
+        }
+
         if (IsDisabled(p)) return;
+
         if (enabled) User.Permissions |= (long)p;
         else User.Permissions &= ~(long)p;
     }

@@ -37,8 +37,8 @@
                               Variant="Variant.Outlined"
                               StartIcon="@Icons.Material.Filled.Search"
                               Dense="true"
-                              Margin="Margin.Dense" 
-                              Class="search-box-aligned" 
+                              Margin="Margin.Dense"
+                              Class="search-box-aligned"
                               Style="width:240px"/>
 
                 @if (_isUltra)
@@ -122,11 +122,13 @@
                 </MudTd>
                 <MudTd Style="text-align:right">
                     <div class="d-flex justify-end gap-2">
-                        <MudIconButton Icon="@Icons.Material.Filled.Edit"
-                                       Color="Color.Primary"
-                                       Size="Size.Small"
-                                       OnClick="@(() => OpenEditDialog(context))"/>
-
+                        <MudTooltip Text="@(CanEdit(context) ? "编辑权限" : "受保护的用户或自身，无法编辑")">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                           Color="Color.Primary"
+                                           Size="Size.Small"
+                                           Disabled="@(!CanEdit(context))"
+                                           OnClick="@(() => OpenEditDialog(context))"/>
+                        </MudTooltip>
                         @if (_isUltra)
                         {
                             <MudIconButton Icon="@Icons.Material.Filled.Delete"
@@ -271,6 +273,23 @@
         return roles.Any() ? roles : new[] { "自定义用户" };
     }
 
+    private bool CanEdit(UserEntity target)
+    {
+        // 1. 如果是 UltraAdmin，除了自己，谁都能改
+        if (_isUltra)
+        {
+            return target.UserName != _currentUserName;
+        }
+
+        // 2. 如果是普通管理员
+        // 检查目标是否拥有管理权限或本身就是 Ultra
+        bool targetIsProtected = (target.Permissions & (long)UserPermissions.ManageUsers) != 0
+                                 || target.Permissions == -1;
+
+        // 只有当目标不是受保护的用户，且不是自己时，才允许编辑
+        return !targetIsProtected && target.UserName != _currentUserName;
+    }
+
     private Color GetRoleColor(string roleName) => roleName switch
     {
         "Ultra Admin" => Color.Error,
@@ -296,6 +315,21 @@
 
     private async Task OpenEditDialog(UserEntity user)
     {
+        if (user.UserName == _currentUserName)
+        {
+            Snackbar.Add("安全限制：您不能修改自己的权限位。", Severity.Warning);
+            return;
+        }
+
+        bool targetIsAdmin = (user.Permissions & (long)UserPermissions.ManageUsers) != 0 || user.Permissions == -1;
+
+        // 如果目标是管理员(或Ultra)，且当前操作者不是 Ultra，则禁止
+        if (targetIsAdmin && !_isUltra)
+        {
+            Snackbar.Add("权限不足：只有超级管理员(Ultra)才能管理其他管理者的权限。", Severity.Error);
+            return;
+        }
+
         var userClone = new UserEntity { Id = user.Id, UserName = user.UserName, Permissions = user.Permissions };
         var parameters = new DialogParameters { ["User"] = userClone };
         var dialog = await DialogService.ShowAsync<PermissionEditDialog>("权限配置", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
@@ -309,7 +343,8 @@
                 user.Permissions = userClone.Permissions;
                 Snackbar.Add("更新成功", Severity.Success);
             }
-            else Snackbar.Add("保存失败", Severity.Error);
+            else
+                Snackbar.Add("保存失败", Severity.Error);
         }
     }
 

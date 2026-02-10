@@ -1,4 +1,5 @@
-﻿using XRFramework.Auth.Shared.Models;
+﻿using XRFramework.Auth.Api.Entities;
+using XRFramework.Auth.Shared.Models;
 
 namespace XRFramework.Auth.Api;
 
@@ -6,9 +7,12 @@ using Microsoft.EntityFrameworkCore;
 
 public class AppDbContext : DbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+    {
+    }
 
     public DbSet<UserEntity> Users => Set<UserEntity>();
+    public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
