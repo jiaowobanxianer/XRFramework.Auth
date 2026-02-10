@@ -1,0 +1,343 @@
+﻿@page "/"
+@page "/users"
+
+@using MudBlazor
+@using XRFramework.Auth.ManageWeb.Shared
+@using Microsoft.AspNetCore.Authorization
+@using XRFramework.Auth.Shared.Enums
+@using XRFramework.Auth.Shared.Models
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@using XRFramework.Auth.ManageWeb.Auth
+
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthProvider
+@inject ProtectedSessionStorage SessionStorage
+@inject UserTokenContainer TokenContainer
+
+<PageTitle>用户管理</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-8">
+    <MudPaper Elevation="1" Class="pa-6" Style="border-radius:12px;">
+
+        <div class="d-flex align-center mb-5">
+            <div>
+                <MudText Typo="Typo.h6" Class="fw-bold">用户管理</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">查看并管理系统用户权限</MudText>
+            </div>
+
+            <MudSpacer/>
+
+            <div class="d-flex align-center gap-4">
+                <MudTextField @bind-Value="_searchString"
+                              Placeholder="搜索用户"
+                              Variant="Variant.Outlined"
+                              StartIcon="@Icons.Material.Filled.Search"
+                              Dense="true"
+                              Margin="Margin.Dense" 
+                              Class="search-box-aligned" 
+                              Style="width:240px"/>
+
+                @if (_isUltra)
+                {
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="OpenAddUserDialog">
+                        添加用户
+                    </MudButton>
+                }
+            </div>
+        </div>
+
+        <MudTable Items="_users" Loading="_loading" Dense="true" Hover="true" Elevation="0"
+                  Filter="new Func<UserEntity, bool>(FilterFunc)">
+            <HeaderContent>
+                <MudTh>用户</MudTh>
+                <MudTh>角色</MudTh>
+                <MudTh>权限</MudTh>
+                <MudTh Style="text-align:right">操作</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="用户">
+                    <div class="d-flex align-center gap-3">
+                        <MudAvatar Color="Color.Primary" Variant="Variant.Text" Size="Size.Small">
+                            @context.UserName[0]
+                        </MudAvatar>
+                        <div class="fw-semibold">@context.UserName</div>
+                    </div>
+                </MudTd>
+                <MudTd DataLabel="角色">
+                    @foreach (var role in GetIdentifiedRoles(context.Permissions))
+                    {
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Variant="Variant.Filled"
+                                 Color="@GetRoleColor(role)">
+                            @role
+                        </MudChip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="权限">
+                    <div class="d-flex flex-wrap gap-2 align-center">
+
+                        @if (context.Permissions == -1)
+                        {
+                            <MudChip T="string"
+                                     Color="Color.Error"
+                                     Size="Size.Small"
+                                     Variant="Variant.Outlined">
+                                全部权限
+                            </MudChip>
+                        }
+                        else
+                        {
+                            @foreach (UserPermissions p in Enum.GetValues<UserPermissions>())
+                            {
+                                if (IsPowerOfTwo((long)p) && (context.Permissions & (long)p) != 0)
+                                {
+                                    <MudChip T="string"
+                                             Size="Size.Small"
+                                             Variant="Variant.Outlined">
+                                        @p
+                                    </MudChip>
+                                }
+                            }
+                        }
+
+                        @if (IsCustomPermission(context.Permissions))
+                        {
+                            <MudTooltip Text="包含自定义微调权限">
+                                <MudIcon Icon="@Icons.Material.Filled.Tune"
+                                         Size="Size.Small"
+                                         Color="Color.Warning"/>
+                            </MudTooltip>
+                        }
+                    </div>
+                </MudTd>
+                <MudTd Style="text-align:right">
+                </MudTd>
+                <MudTd Style="text-align:right">
+                    <div class="d-flex justify-end gap-2">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       OnClick="@(() => OpenEditDialog(context))"/>
+
+                        @if (_isUltra)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                           Color="Color.Error"
+                                           Size="Size.Small"
+                                           OnClick="@(() => OnDeleteUser(context))"/>
+                        }
+                    </div>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+</MudContainer>
+
+<style>
+    .perm-tag {
+        font-size: 0.7rem;
+        padding: 2px 8px;
+        border-radius: 6px;
+        border: 1px solid #ddd;
+        color: #444;
+        background: #fafafa;
+    }
+
+    .perm-viewtwin {
+        border-color: #90caf9;
+        color: #1e88e5;
+    }
+
+    .perm-manageusers {
+        border-color: #ef9a9a;
+        color: #c62828;
+    }
+
+    /* ... 更多权限颜色 ... */
+</style>
+
+@code {
+    private string _searchString = "";
+    private List<UserEntity> _users = new();
+    private bool _loading = true;
+    private bool _isUltra = false;
+    private bool _loaded;
+    private string? _currentUserName;
+
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _loaded)
+            return;
+        var result = await SessionStorage.GetAsync<CurrentUserInfo>("UserSession");
+        if (result.Success && result.Value != null)
+        {
+            TokenContainer.Token = result.Value.Token;
+        }
+
+        _loaded = true;
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        _currentUserName = authState.User.Identity?.Name;
+
+        await CheckUltraStatus(authState);
+        await LoadUsers();
+
+        StateHasChanged();
+    }
+
+    private async Task CheckUltraStatus(AuthenticationState authState)
+    {
+        var permClaim = authState.User.FindFirst("Permissions")?.Value;
+        _isUltra = long.TryParse(permClaim, out var p) && p == -1;
+    }
+
+    private async Task LoadUsers()
+    {
+        _loading = true;
+        try
+        {
+            var response = await Http.GetAsync("api/users");
+
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                Snackbar.Add("未登录或登录已过期", Severity.Warning);
+                return;
+            }
+
+            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                Snackbar.Add("权限不足，无法查看用户列表", Severity.Error);
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+
+            _users = await response.Content.ReadFromJsonAsync<List<UserEntity>>() ?? new();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"请求失败：{ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private bool FilterFunc(UserEntity user) =>
+        string.IsNullOrWhiteSpace(_searchString) || user.UserName.Contains(_searchString, StringComparison.OrdinalIgnoreCase);
+
+    private async Task OpenAddUserDialog()
+    {
+        var dialog = await DialogService.ShowAsync<AddUserDialog>("新增系统用户", new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (!(await dialog.Result).Canceled) await LoadUsers();
+    }
+
+    private IEnumerable<string> GetIdentifiedRoles(long perms)
+    {
+        if (perms == -1) return new[] { "Ultra Admin" };
+        if (perms == 0) return new[] { "无权限" };
+
+        var roles = new List<string>();
+
+        // 按照从高到低的权重识别（Admin 包含 Engineer，所以匹配到 Admin 就不必显式标出 Guest 了，除非你想并列）
+        // 如果你想只显示“最高”角色，匹配到一个就 Break
+        var checkList = new Dictionary<string, UserRole>
+        {
+            { "管理员", UserRole.Admin },
+            { "工程师", UserRole.Engineer },
+            { "访客", UserRole.Guest }
+        };
+
+        foreach (var entry in checkList)
+        {
+            long roleValue = AuthEngine.GetPermissionsForRole(entry.Value);
+            // 完全包含该角色的所有权限
+            if (roleValue != 0 && (perms & roleValue) == roleValue)
+            {
+                roles.Add(entry.Key);
+                break;
+            }
+        }
+
+        return roles.Any() ? roles : new[] { "自定义用户" };
+    }
+
+    private Color GetRoleColor(string roleName) => roleName switch
+    {
+        "Ultra Admin" => Color.Error,
+        "管理员" => Color.Warning,
+        "工程师" => Color.Primary,
+        "访客" => Color.Info,
+        _ => Color.Default
+    };
+
+    /// <summary>
+    /// 判断是否在预设角色之外还有其他杂碎权限
+    /// </summary>
+    private bool IsCustomPermission(long perms)
+    {
+        // 检查是否完美匹配任何一个预设角色
+        foreach (UserRole role in Enum.GetValues<UserRole>())
+        {
+            if (perms == AuthEngine.GetPermissionsForRole(role)) return false;
+        }
+
+        return true;
+    }
+
+    private async Task OpenEditDialog(UserEntity user)
+    {
+        var userClone = new UserEntity { Id = user.Id, UserName = user.UserName, Permissions = user.Permissions };
+        var parameters = new DialogParameters { ["User"] = userClone };
+        var dialog = await DialogService.ShowAsync<PermissionEditDialog>("权限配置", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+
+        var result = await dialog.Result;
+        if (!result.Canceled)
+        {
+            var response = await Http.PutAsJsonAsync($"api/users/{user.Id}/permissions", userClone.Permissions);
+            if (response.IsSuccessStatusCode)
+            {
+                user.Permissions = userClone.Permissions;
+                Snackbar.Add("更新成功", Severity.Success);
+            }
+            else Snackbar.Add("保存失败", Severity.Error);
+        }
+    }
+
+    // 删除用户逻辑
+    private async Task OnDeleteUser(UserEntity user)
+    {
+        if (user.UserName == _currentUserName)
+        {
+            Snackbar.Add("你不能删除你自己！", Severity.Warning);
+            return;
+        }
+
+        bool? confirm = await DialogService.ShowMessageBox(
+            "危险操作",
+            $"确定要彻底删除用户 [{user.UserName}] 吗？此操作不可撤销。",
+            yesText: "确定删除", cancelText: "取消");
+
+        if (confirm == true)
+        {
+            var response = await Http.DeleteAsync($"api/users/{user.Id}");
+            if (response.IsSuccessStatusCode)
+            {
+                _users.Remove(user);
+                Snackbar.Add("用户已删除", Severity.Success);
+            }
+            else Snackbar.Add("删除失败：权限不足或服务器错误", Severity.Error);
+        }
+    }
+
+    private bool IsPowerOfTwo(long x) => x != 0 && (x & (x - 1)) == 0;
+}

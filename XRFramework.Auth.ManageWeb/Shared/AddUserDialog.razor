@@ -1,0 +1,84 @@
+﻿@using MudBlazor
+@using XRFramework.Auth
+@using XRFramework.Auth.Shared.Enums
+@using XRFramework.Auth.Shared.Models
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>新增系统用户</TitleContent>
+    <DialogContent>
+        <div class="d-flex flex-column gap-4">
+            <MudTextField @bind-Value="_model.UserName" Label="用户名" Variant="Variant.Outlined"
+                          Margin="Margin.Dense"/>
+            <MudTextField @bind-Value="_model.Password" Label="初始密码" InputType="InputType.Password"
+                          Variant="Variant.Outlined" Margin="Margin.Dense"/>
+
+            <MudSelect T="UserRole" Label="分配初始角色" @bind-Value="_selectedRole"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+                @foreach (UserRole role in Enum.GetValues<UserRole>())
+                {
+                    @* 核心改动：绝对不允许在添加时选择 UltraAdmin *@
+                    if (role != UserRole.UltraAdmin)
+                    {
+                        <MudSelectItem Value="@role">@role.ToString()</MudSelectItem>
+                    }
+                }
+            </MudSelect>
+
+            <MudAlert Severity="Severity.Info" Dense="true">
+                该角色将拥有 @GetRolePermissionsCount() 项基础权限
+            </MudAlert>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">取消</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit">确认创建</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; }
+    private AddUserModel _model = new();
+    private UserRole _selectedRole = UserRole.Guest;
+
+    private int GetRolePermissionsCount()
+    {
+        long perms = AuthEngine.GetPermissionsForRole(_selectedRole);
+        if (perms == -1) return Enum.GetValues<UserPermissions>().Length - 2;
+        int count = 0;
+        foreach (UserPermissions p in Enum.GetValues<UserPermissions>())
+        {
+            long val = (long)p;
+            if (val > 0 && (val & (val - 1)) == 0 && (perms & val) != 0) count++;
+        }
+
+        return count;
+    }
+
+    private async Task Submit()
+    {
+        // 二次防御：即使前端被篡改，逻辑上也拒绝分配 -1
+        if (_selectedRole == UserRole.UltraAdmin)
+        {
+            Snackbar.Add("非法操作：无法直接创建 Ultra Admin", Severity.Error);
+            return;
+        }
+
+        _model.Permissions = AuthEngine.GetPermissionsForRole(_selectedRole);
+
+        var response = await Http.PostAsJsonAsync("api/users", _model);
+        if (response.IsSuccessStatusCode)
+        {
+            Snackbar.Add("用户创建成功", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            var msg = await response.Content.ReadAsStringAsync();
+            Snackbar.Add($"创建失败: {msg}", Severity.Error);
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

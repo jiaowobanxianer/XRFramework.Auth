@@ -1,0 +1,19 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@using XRFramework.Auth.ManageWeb.Components.Layout
+<CascadingAuthenticationState>
+    <Router AppAssembly="@typeof(Program).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
+                <NotAuthorized>
+                    @* 这里就是你的“JWT 重定向”入口 *@
+                    @{
+                        // 这里不需要复杂的组件，直接用 NavigationManager 跳转
+                        // 确保你的 SimpleAuthStateProvider 返回的是匿名状态，这里就会触发
+                        <RedirectToLogin />
+                    }
+                </NotAuthorized>
+            </AuthorizeRouteView>
+        </Found>
+        @* ... *@
+    </Router>
+</CascadingAuthenticationState>

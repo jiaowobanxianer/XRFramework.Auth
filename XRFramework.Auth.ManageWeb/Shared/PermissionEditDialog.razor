@@ -1,0 +1,251 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@using MudBlazor
+@using XRFramework.Auth
+@using XRFramework.Auth.Shared.Enums
+@using XRFramework.Auth.Shared.Models
+
+@inject AuthenticationStateProvider AuthProvider
+@inject ISnackbar Snackbar
+
+@namespace XRFramework.Auth.ManageWeb.Shared
+
+<MudDialog>
+    <TitleContent>
+        <div class="d-flex align-center gap-3">
+            <MudIcon Icon="@Icons.Material.Filled.ManageAccounts" Color="Color.Primary"/>
+            <div>
+                <div class="fw-semibold">权限配置</div>
+                <div class="text-muted text-sm">@User?.UserName</div>
+            </div>
+        </div>
+    </TitleContent>
+
+    <DialogContent>
+        @if (User == null)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7"/>
+        }
+        else
+        {
+            <div class="mb-4">
+                <MudSelect T="UserRole?" Label="快速分配角色预设"
+                           AnchorOrigin="Origin.BottomCenter"
+                           Variant="Variant.Outlined"
+                           Dense="true"
+                           Clearable="true"
+                           Value="null"
+                           ValueChanged="OnRolePresetChanged">
+                    @foreach (UserRole role in Enum.GetValues<UserRole>())
+                    {
+                        if (role != UserRole.UltraAdmin)
+                        {
+                            <MudSelectItem T="UserRole?" Value="@role">@role.ToString()</MudSelectItem>
+                        }
+                    }
+                </MudSelect>
+            </div>
+
+            <div class="mask-box mb-4">
+                当前权限值：<strong>@User.Permissions</strong>
+                <div class="text-muted text-xs">
+                    (@(User.Permissions == -1 ? "Ultra Admin" : string.Join(", ", GetEnabledPermissions())))
+                </div>
+            </div>
+
+            <div class="perm-list">
+                @foreach (UserPermissions p in Enum.GetValues<UserPermissions>())
+                {
+                    if (IsAtomicPermission(p))
+                    {
+                        var isDisabled = IsDisabled(p);
+                        <div class="perm-row @GetActiveClass(p) @(isDisabled ? "perm-disabled" : "")">
+                            <div class="perm-info">
+                                <div class="perm-name">
+                                    @p
+                                    @if (isDisabled)
+                                    {
+                                        <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Class="ml-1"
+                                                 Style="font-size: 0.8rem; vertical-align: middle; color: #aaa;"/>
+                                    }
+                                </div>
+                                <div class="perm-desc">@GetDescription(p)</div>
+                            </div>
+
+                            <MudSwitch T="bool"
+                                       Value="@IsChecked(p)"
+                                       ValueChanged="@((bool v) => OnCheckedChanged(p, v))"
+                                       Disabled="@isDisabled"
+                                       Color="@GetColor(p)"/>
+                        </div>
+                    }
+                }
+            </div>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="Cancel">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Submit" Disabled="@(_isTargetUltra)">保存
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<style>
+    .mud-dialog {
+        min-width: 420px;
+        max-width: 480px;
+    }
+
+    .mask-box {
+        font-size: 0.8rem;
+        padding: 8px 12px;
+        border-radius: 6px;
+        background: #f6f7f9;
+        color: #444;
+        word-break: break-all;
+    }
+
+    .perm-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .perm-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid #e0e0e0;
+        background: #fff;
+        transition: all 0.2s ease;
+    }
+
+    .perm-row.active {
+        background: #f5f7ff;
+        border-color: #c7d2fe;
+    }
+
+    .perm-disabled {
+        background-color: #f9f9f9 !important;
+        border-style: dashed !important;
+        opacity: 0.7;
+        cursor: not-allowed;
+    }
+
+    .perm-info {
+        flex: 1;
+        margin-right: 15px;
+    }
+
+    .perm-name {
+        font-size: 0.85rem;
+        font-weight: 600;
+    }
+
+    .perm-desc {
+        font-size: 0.7rem;
+        color: #777;
+    }
+
+    .text-xs {
+        font-size: 0.7rem;
+    }
+</style>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public UserEntity User { get; set; } = default!;
+
+    private UserPermissions _currentUserPermissions;
+    private bool _isTargetUltra;
+    private string? _currentLoggedInName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (User != null) _isTargetUltra = User.Permissions == -1;
+
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        _currentLoggedInName = authState.User.Identity?.Name;
+
+        var permClaim = authState.User.FindFirst("Permissions")?.Value;
+        if (long.TryParse(permClaim, out var p)) _currentUserPermissions = (UserPermissions)p;
+    }
+
+    private void OnRolePresetChanged(UserRole? role)
+    {
+        if (role.HasValue)
+        {
+            // 如果选的是 UltraAdmin，但当前操作者不是 Ultra，直接拦截
+            if (role == UserRole.UltraAdmin && _currentUserPermissions != UserPermissions.Ultra)
+            {
+                Snackbar.Add("权限不足：无法分配 Ultra 角色", Severity.Error);
+                return;
+            }
+
+            long newPerms = AuthEngine.GetPermissionsForRole(role.Value);
+            
+            // 安全限制：非 Ultra 操作者无法通过预设赋予他人 ManageUsers 权限
+            if (_currentUserPermissions != UserPermissions.Ultra)
+            {
+                newPerms &= ~(long)UserPermissions.ManageUsers;
+            }
+            
+            User.Permissions = newPerms;
+        }
+    }
+
+    private bool IsDisabled(UserPermissions p)
+    {
+        if (_currentUserPermissions == UserPermissions.Ultra)
+        {
+            if (User.UserName == _currentLoggedInName && p == UserPermissions.ManageUsers) return true;
+            return false;
+        }
+
+        if (_isTargetUltra) return true;
+        if (p == UserPermissions.ManageUsers) return true;
+        return false;
+    }
+
+    private bool IsChecked(UserPermissions p) => (User.Permissions & (long)p) != 0;
+
+    private void OnCheckedChanged(UserPermissions p, bool enabled)
+    {
+        if (IsDisabled(p)) return;
+        if (enabled) User.Permissions |= (long)p;
+        else User.Permissions &= ~(long)p;
+    }
+
+    private bool IsAtomicPermission(UserPermissions p)
+    {
+        var value = (long)p;
+        return value > 0 && (value & (value - 1)) == 0;
+    }
+
+    private void Submit() => MudDialog.Close(DialogResult.Ok(true));
+    private void Cancel() => MudDialog.Cancel();
+    private string GetActiveClass(UserPermissions p) => IsChecked(p) ? "active" : "";
+    private Color GetColor(UserPermissions p) => p switch { UserPermissions.ManageUsers => Color.Error, UserPermissions.ConfigureSystem => Color.Warning, _ => Color.Primary };
+
+    private string GetDescription(UserPermissions p) => p switch
+    {
+        UserPermissions.ViewTwin => "基础权限：查看数字孪生场景",
+        UserPermissions.ExportData => "数据权限：导出历史报表与日志",
+        UserPermissions.ControlDevice => "操作权限：控制现场物理设备",
+        UserPermissions.ConfigureSystem => "配置权限：修改系统运行参数",
+        UserPermissions.ManageUsers => "管理权限：管理账号与安全策略",
+        _ => "未定义的权限"
+    };
+
+    private IEnumerable<string> GetEnabledPermissions()
+    {
+        if (User == null) yield break;
+        foreach (UserPermissions p in Enum.GetValues<UserPermissions>())
+        {
+            if (IsAtomicPermission(p) && IsChecked(p)) yield return p.ToString();
+        }
+    }
+
+}

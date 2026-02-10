@@ -1,0 +1,10 @@
+﻿@inject NavigationManager Navigation
+
+@code {
+    protected override void OnInitialized()
+    {
+        // 强制跳转到你的自定义登录页
+        // 第二个参数 true 表示拦截当前的导航
+        Navigation.NavigateTo("login");
+    }
+}

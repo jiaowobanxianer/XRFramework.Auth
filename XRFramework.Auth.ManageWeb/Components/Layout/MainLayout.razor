@@ -1,0 +1,142 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@using MudBlazor
+@using XRFramework.Auth.ManageWeb.Auth
+@using XRFramework.Auth.ManageWeb.Models
+@using XRFramework.Auth.ManageWeb.Shared
+@using XRFramework.Auth.Shared.Models
+@inherits LayoutComponentBase
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthProvider
+@inject ProtectedLocalStorage LocalStorage
+@inject UserTokenContainer TokenContainer
+@inject UIConfig Config
+
+<MudThemeProvider/>
+<MudPopoverProvider/>
+<MudDialogProvider/>
+<MudSnackbarProvider/>
+
+<AuthorizeView>
+    <Authorized>
+        <MudLayout>
+            <MudAppBar Elevation="1">
+                @* 动态系统标题组合 *@
+                <div class="d-flex align-center gap-2">
+                    <MudText Typo="Typo.h6" Class="fw-bold">@Config.SystemName</MudText>
+                    <MudDivider Vertical="true" FlexItem="true" DividerType="DividerType.Middle" Class="mx-2 my-3"
+                                Style="background-color: rgba(255,255,255,0.3)"/>
+                    <MudText Typo="Typo.body2" Style="opacity: 0.8">@Config.SubTitle</MudText>
+                </div>
+
+                <MudSpacer/>
+
+                @* 用户信息展示 *@
+                <div class="d-flex align-center gap-3">
+                    <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <ActivatorContent>
+                            <div class="d-flex align-center gap-2" style="cursor: pointer">
+                                <MudText Typo="Typo.body2">@context.User.Identity?.Name</MudText>
+                                <MudAvatar Color="Color.Secondary"
+                                           Size="Size.Small">@context.User.Identity?.Name?[0]</MudAvatar>
+                            </div>
+                        </ActivatorContent>
+                        <ChildContent>
+                            <MudMenuItem Icon="@Icons.Material.Filled.LockReset" OnClick="OpenChangePasswordDialog">
+                                修改密码
+                            </MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="Logout">退出登录</MudMenuItem>
+                        </ChildContent>
+                    </MudMenu>
+                </div>
+            </MudAppBar>
+
+            <MudMainContent>
+                @* 动态容器宽度 *@
+                <MudContainer MaxWidth="@GetMaxWidth()" Class="my-6">
+                    @Body
+
+                    @if (Config.ShowFooter)
+                    {
+                        <div class="mt-12 pa-4 border-top">
+                            <MudText Typo="Typo.caption" Align="Align.Center" Class="d-block text-muted">
+                                @Config.FooterText
+                            </MudText>
+                        </div>
+                    }
+                </MudContainer>
+            </MudMainContent>
+        </MudLayout>
+    </Authorized>
+    <NotAuthorized>
+        @{
+            if (!Nav.Uri.Contains("/login")) Nav.NavigateTo("/login");
+        }
+    </NotAuthorized>
+</AuthorizeView>
+
+<style>
+    .fw-bold {
+        font-weight: 700;
+    }
+
+    .fw-semibold {
+        font-weight: 600;
+    }
+
+    .border-top {
+        border-top: 1px solid rgba(0, 0, 0, 0.05);
+    }
+
+    .text-muted {
+        color: #9e9e9e;
+    }
+</style>
+
+@code {
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && string.IsNullOrEmpty(TokenContainer.Token))
+        {
+            try
+            {
+                var result = await LocalStorage.GetAsync<CurrentUserInfo>("UserSession");
+                if (result.Success && result.Value != null)
+                {
+                    TokenContainer.Token = result.Value.Token;
+                    StateHasChanged();
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    private MaxWidth GetMaxWidth()
+    {
+        return Config.MaxPageWidth switch
+        {
+            "Large" => MaxWidth.Large,
+            "ExtraLarge" => MaxWidth.ExtraLarge,
+            _ => MaxWidth.ExtraLarge
+        };
+    }
+
+    [Inject] private IDialogService DialogService { get; set; } = default!;
+
+    private async Task OpenChangePasswordDialog()
+    {
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.ExtraSmall, FullWidth = true };
+        await DialogService.ShowAsync<ChangePasswordDialog>("安全设置", options);
+    }
+
+    private async Task Logout()
+    {
+        TokenContainer.Token = null;
+        await ((SimpleAuthStateProvider)AuthProvider).Logout();
+        Nav.NavigateTo("/login");
+    }
+
+}
