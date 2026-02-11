@@ -15,72 +15,66 @@
             <MudIcon Icon="@Icons.Material.Filled.ManageAccounts" Color="Color.Primary"/>
             <div>
                 <div class="fw-semibold">权限配置</div>
-                <div class="text-muted text-sm">@User?.UserName</div>
+                <div class="text-muted text-sm">@User.UserName</div>
             </div>
         </div>
     </TitleContent>
 
     <DialogContent>
-        @if (User == null)
-        {
-            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7"/>
-        }
-        else
-        {
-            <div class="mb-4">
-                <MudSelect T="UserRole?" Label="快速分配角色预设"
-                           AnchorOrigin="Origin.BottomCenter"
-                           Variant="Variant.Outlined"
-                           Dense="true"
-                           Clearable="true"
-                           Value="null"
-                           ValueChanged="OnRolePresetChanged">
-                    @foreach (UserRole role in Enum.GetValues<UserRole>())
-                    {
-                        if (role != UserRole.UltraAdmin)
-                        {
-                            <MudSelectItem T="UserRole?" Value="@role">@role.ToString()</MudSelectItem>
-                        }
-                    }
-                </MudSelect>
-            </div>
-
-            <div class="mask-box mb-4">
-                当前权限值：<strong>@User.Permissions</strong>
-                <div class="text-muted text-xs">
-                    (@(User.Permissions == -1 ? "Ultra Admin" : string.Join(", ", GetEnabledPermissions())))
-                </div>
-            </div>
-
-            <div class="perm-list">
-                @foreach (UserPermissions p in Enum.GetValues<UserPermissions>())
+        
+        <div class="mb-4">
+            <MudSelect T="UserRole?" Label="快速分配角色预设"
+                       AnchorOrigin="Origin.BottomCenter"
+                       Variant="Variant.Outlined"
+                       Dense="true"
+                       Clearable="true"
+                       Value="null"
+                       ValueChanged="OnRolePresetChanged">
+                @foreach (UserRole role in Enum.GetValues<UserRole>())
                 {
-                    if (IsAtomicPermission(p))
+                    if (role != UserRole.UltraAdmin)
                     {
-                        var isDisabled = IsDisabled(p);
-                        <div class="perm-row @GetActiveClass(p) @(isDisabled ? "perm-disabled" : "")">
-                            <div class="perm-info">
-                                <div class="perm-name">
-                                    @p
-                                    @if (isDisabled)
-                                    {
-                                        <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Class="ml-1"
-                                                 Style="font-size: 0.8rem; vertical-align: middle; color: #aaa;"/>
-                                    }
-                                </div>
-                                <div class="perm-desc">@GetDescription(p)</div>
-                            </div>
-
-                            <MudSwitch T="bool"
-                                       Value="@IsChecked(p)"
-                                       ValueChanged="@((bool v) => OnCheckedChanged(p, v))"
-                                       Disabled="@isDisabled"
-                                       Color="@GetColor(p)"/>
-                        </div>
+                        <MudSelectItem T="UserRole?" Value="@role">@role.ToString()</MudSelectItem>
                     }
                 }
+            </MudSelect>
+        </div>
+
+        <div class="mask-box mb-4">
+            当前权限值：<strong>@User.Permissions</strong>
+            <div class="text-muted text-xs">
+                (@(User.Permissions == -1 ? "Ultra Admin" : string.Join(", ", GetEnabledPermissions())))
             </div>
-        }
+        </div>
+
+        <div class="perm-list">
+            @foreach (UserPermissions p in Enum.GetValues<UserPermissions>())
+            {
+                if (IsAtomicPermission(p))
+                {
+                    var isDisabled = IsDisabled(p);
+                    <div class="perm-row @GetActiveClass(p) @(isDisabled ? "perm-disabled" : "")">
+                        <div class="perm-info">
+                            <div class="perm-name">
+                                @p
+                                @if (isDisabled)
+                                {
+                                    <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Class="ml-1"
+                                             Style="font-size: 0.8rem; vertical-align: middle; color: #aaa;"/>
+                                }
+                            </div>
+                            <div class="perm-desc">@GetDescription(p)</div>
+                        </div>
+
+                        <MudSwitch T="bool"
+                                   Value="@IsChecked(p)"
+                                   ValueChanged="@((bool v) => OnCheckedChanged(p, v))"
+                                   Disabled="@isDisabled"
+                                   Color="@GetColor(p)"/>
+                    </div>
+                }
+            }
+        </div>
     </DialogContent>
 
     <DialogActions>
@@ -91,10 +85,6 @@
 </MudDialog>
 
 <style>
-    .mud-dialog {
-        min-width: 420px;
-        max-width: 480px;
-    }
 
     .mask-box {
         font-size: 0.8rem;
@@ -122,18 +112,6 @@
         transition: all 0.2s ease;
     }
 
-    .perm-row.active {
-        background: #f5f7ff;
-        border-color: #c7d2fe;
-    }
-
-    .perm-disabled {
-        background-color: #f9f9f9 !important;
-        border-style: dashed !important;
-        opacity: 0.7;
-        cursor: not-allowed;
-    }
-
     .perm-info {
         flex: 1;
         margin-right: 15px;
@@ -155,8 +133,8 @@
 </style>
 
 @code {
-    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
-    [Parameter] public UserEntity User { get; set; } = default!;
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public UserEntity User { get; set; } = null!;
 
     private UserPermissions _currentUserPermissions;
     private bool _isTargetUltra;
@@ -165,7 +143,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (User != null) _isTargetUltra = User.Permissions == -1;
+        _isTargetUltra = User.Permissions == -1;
 
         var authState = await AuthProvider.GetAuthenticationStateAsync();
         _currentLoggedInName = authState.User.Identity?.Name;
@@ -255,7 +233,6 @@
 
     private IEnumerable<string> GetEnabledPermissions()
     {
-        if (User == null) yield break;
         foreach (UserPermissions p in Enum.GetValues<UserPermissions>())
         {
             if (IsAtomicPermission(p) && IsChecked(p)) yield return p.ToString();

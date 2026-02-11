@@ -119,8 +119,6 @@
                     </div>
                 </MudTd>
                 <MudTd Style="text-align:right">
-                </MudTd>
-                <MudTd Style="text-align:right">
                     <div class="d-flex justify-end gap-2">
                         <MudTooltip Text="@(CanEdit(context) ? "编辑权限" : "受保护的用户或自身，无法编辑")">
                             <MudIconButton Icon="@Icons.Material.Filled.Edit"
@@ -131,10 +129,13 @@
                         </MudTooltip>
                         @if (_isUltra)
                         {
-                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                           Color="Color.Error"
-                                           Size="Size.Small"
-                                           OnClick="@(() => OnDeleteUser(context))"/>
+                            <MudTooltip Text="@(CanEdit(context) ? "删除用户" : "受保护的用户或自身，无法删除")">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                               Color="Color.Error"
+                                               Size="Size.Small"
+                                               Disabled="@(!CanEdit(context))"
+                                               OnClick="@(() => OnDeleteUser(context))"/>
+                            </MudTooltip>
                         }
                     </div>
                 </MudTd>
@@ -197,6 +198,7 @@
 
     private async Task CheckUltraStatus(AuthenticationState authState)
     {
+        await Task.CompletedTask;
         var permClaim = authState.User.FindFirst("Permissions")?.Value;
         _isUltra = long.TryParse(permClaim, out var p) && p == -1;
     }

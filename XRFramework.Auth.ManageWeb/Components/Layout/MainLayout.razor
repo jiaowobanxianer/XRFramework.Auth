@@ -11,6 +11,7 @@
 @inject ProtectedLocalStorage LocalStorage
 @inject UserTokenContainer TokenContainer
 @inject UIConfig Config
+@inject ILogger<MainLayout> Logger
 
 <MudThemeProvider/>
 <MudPopoverProvider/>
@@ -80,10 +81,6 @@
         font-weight: 700;
     }
 
-    .fw-semibold {
-        font-weight: 600;
-    }
-
     .border-top {
         border-top: 1px solid rgba(0, 0, 0, 0.05);
     }
@@ -102,14 +99,15 @@
             try
             {
                 var result = await LocalStorage.GetAsync<CurrentUserInfo>("UserSession");
-                if (result.Success && result.Value != null)
+                if (result is { Success: true, Value: not null })
                 {
                     TokenContainer.Token = result.Value.Token;
                     StateHasChanged();
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Logger.LogError(ex, "从 LocalStorage 获取用户信息失败");
             }
         }
     }
@@ -119,12 +117,11 @@
         return Config.MaxPageWidth switch
         {
             "Large" => MaxWidth.Large,
-            "ExtraLarge" => MaxWidth.ExtraLarge,
             _ => MaxWidth.ExtraLarge
         };
     }
 
-    [Inject] private IDialogService DialogService { get; set; } = default!;
+    [Inject] private IDialogService DialogService { get; set; } = null!;
 
     private async Task OpenChangePasswordDialog()
     {

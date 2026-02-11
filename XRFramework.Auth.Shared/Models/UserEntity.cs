@@ -6,17 +6,17 @@ namespace XRFramework.Auth.Shared.Models
     public class UserEntity
     {
         public int Id { get; set; } // 必须有这个，否则 Put/Delete 找不到人
-        public string UserName { get; set; }
+        public string? UserName { get; set; }
         public long Permissions { get; set; } // 核心位掩码
-        public string Password { get; set; }
+        public string? Password { get; set; }
     }
 
     // SimpleUser.cs
     public class CurrentUserInfo
     {
-        public string UserName { get; set; }
+        public string? UserName { get; set; }
         public long Permissions { get; set; }
-        public string Token { get; set; }
+        public string? Token { get; set; }
     }
 
     public class ChangePasswordModel

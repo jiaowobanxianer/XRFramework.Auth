@@ -38,8 +38,8 @@
 </MudDialog>
 
 @code {
-    [CascadingParameter] IMudDialogInstance MudDialog { get; set; }
-    private AddUserModel _model = new();
+    [CascadingParameter] IMudDialogInstance? MudDialog { get; set; }
+    private readonly AddUserModel _model = new();
     private UserRole _selectedRole = UserRole.Guest;
 
     private int GetRolePermissionsCount()
@@ -71,7 +71,7 @@
         if (response.IsSuccessStatusCode)
         {
             Snackbar.Add("用户创建成功", Severity.Success);
-            MudDialog.Close(DialogResult.Ok(true));
+            MudDialog?.Close(DialogResult.Ok(true));
         }
         else
         {
@@ -80,5 +80,5 @@
         }
     }
 
-    private void Cancel() => MudDialog.Cancel();
+    private void Cancel() => MudDialog?.Cancel();
 }

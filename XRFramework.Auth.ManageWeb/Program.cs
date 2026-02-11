@@ -10,7 +10,7 @@ var builder = WebApplication.CreateBuilder(args);
 // --- 1. 读取配置 ---
 var apiBaseUrl = builder.Configuration["ApiSettings:BaseUrl"] ?? "https://localhost:7001/";
 
-var uiConfig = builder.Configuration.GetSection("UIConfig").Get<UIConfig>();
+var uiConfig = builder.Configuration.GetSection("UIConfig").Get<UIConfig>() ?? new UIConfig();
 builder.Services.AddSingleton(uiConfig);
 
 // --- 2. 基础组件服务 ---
@@ -42,6 +42,7 @@ builder.Services.AddScoped<AuthenticationStateProvider, SimpleAuthStateProvider>
 
 // --- 5. UI 服务 ---
 builder.Services.AddMudServices();
+builder.WebHost.UseStaticWebAssets();
 
 var app = builder.Build();
 

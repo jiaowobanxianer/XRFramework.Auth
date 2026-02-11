@@ -67,7 +67,7 @@ public class UsersController : ControllerBase
         {
             UserName = model.UserName,
             Password = BCrypt.Net.BCrypt.HashPassword(model.Password),
-            Permissions = (long)UserPermissions.ViewTwin // 默认初始权限
+            Permissions = model.Permissions
         };
 
         _db.Users.Add(newUser);

@@ -4,11 +4,8 @@
 @using MudBlazor
 @using XRFramework.Auth.ManageWeb.Auth
 @using XRFramework.Auth.ManageWeb.Components.Layout
-
-@using XRFramework.Auth.ManageWeb.Models
 @using XRFramework.Auth.Shared.Models
 
-@using XRFramework.Auth.Shared.Enums
 @inject AuthenticationStateProvider AuthProvider
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
@@ -35,14 +32,11 @@
 @code {
     private string _username = "";
     private string _password = "";
-    private bool _isProcessing;
-    private bool _isRendered;
 
     protected override void OnAfterRender(bool firstRender)
     {
         if (firstRender)
         {
-            _isRendered = true;
             StateHasChanged(); // 重新渲染，启用按钮
         }
     }
@@ -54,7 +48,6 @@
             return;
         }
 
-        _isProcessing = true;
         try
         {
             // 1. 调用后端 AuthController 的 Login 接口
@@ -95,16 +88,12 @@
         {
             Snackbar.Add($"连接服务器失败: {ex.Message}", Severity.Error);
         }
-        finally
-        {
-            _isProcessing = false;
-        }
     }
 
     // 内部类对应后端返回的 JSON 结构
     public class LoginResponse {
-        public string Token { get; set; } = "";
-        public string UserName { get; set; } = "";
-        public long Permissions { get; set; }
+        public string Token { get; init; } = "";
+        public string UserName { get; init; } = "";
+        public long Permissions { get; init; }
     }
 }
